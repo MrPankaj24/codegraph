@@ -59,6 +59,7 @@ Follow [@getcodegraph](https://x.com/getcodegraph) on X for updates.
 ## Contents
 
 - [Get Started](#get-started)
+- [AOSP & Custom ROM Tree Support](#aosp--custom-rom-tree-support)
 - [Language Support](#language-support)
 - [Why CodeGraph?](#why-codegraph)
 - [Key Features](#key-features)
@@ -82,9 +83,21 @@ Follow [@getcodegraph](https://x.com/getcodegraph) on X for updates.
 
 ## Get Started
 
-### 1. Install the CLI
+### 1. Install from this Fork (`MrPankaj24/codegraph`)
 
-**No Node.js required** — one command grabs the right build for your OS:
+Clone and build this AOSP/Custom ROM-enabled fork directly:
+
+```bash
+git clone https://github.com/MrPankaj24/codegraph.git
+cd codegraph
+npm ci
+npm run build
+mkdir -p ~/.local/bin
+ln -sfn "$(pwd)/dist/bin/codegraph.js" ~/.local/bin/codegraph
+```
+
+<details>
+<summary><b>Upstream install script (without AOSP/Custom ROM extensions)</b></summary>
 
 ```bash
 # macOS / Linux
@@ -92,13 +105,6 @@ curl -fsSL https://raw.githubusercontent.com/colbymchenry/codegraph/main/install
 
 # Windows (PowerShell)
 irm https://raw.githubusercontent.com/colbymchenry/codegraph/main/install.ps1 | iex
-```
-
-<details>
-<summary><b>Already have Node? Use npm instead (works on any version)</b></summary>
-
-```bash
-npm i -g @colbymchenry/codegraph
 ```
 
 <sub>CodeGraph bundles its own runtime — nothing to compile, no native build, works the same everywhere. The installer puts `codegraph` on your PATH but **doesn't change your current shell** — open a new terminal before the next step so the command resolves.</sub>
@@ -149,6 +155,18 @@ Pass `--keep-cli` to remove only the agent configurations and keep the CLI insta
 <sub>Reverses the installer — strips CodeGraph's MCP server config, instructions, and permissions from each configured agent. Your project indexes (`.codegraph/`) are left untouched; remove those per-project with `codegraph uninit`. Use `--target` to remove from specific agents, or `--yes` to run non-interactively.</sub>
 
 ---
+
+## AOSP & Custom ROM Tree Support
+
+This fork extends CodeGraph to index **AOSP and custom ROM device, vendor, and kernel trees** alongside standard C/C++/Java/Kotlin codebases:
+
+- **Makefiles (`.mk`):** `AndroidProducts.mk`, `BoardConfig.mk`, `device.mk`, `Android.mk` — extracts `inherit-product` / `include` imports, `PRODUCT_PACKAGES`, `PRODUCT_SOONG_NAMESPACES`, `LOCAL_MODULE`, and `BOARD_*` / `TARGET_*` flags (with `\` line-continuation support).
+- **Soong Blueprints (`.bp`):** `Android.bp` — extracts `soong_namespace` imports, module declarations (`cc_*`, `java_*`, `prebuilt_*`, `runtime_resource_overlay`), and `shared_libs` / `static_libs` / `header_libs` / `vintf_fragments` / `init_rc` references.
+- **VINTF & Android XML (`.xml`):** Indexes VINTF `manifest.xml` / `compatibility_matrix.xml` (`<hal>`, `<interface>`, `<instance>`), `AndroidManifest.xml`, and XML permission/audio/config files (while preserving `res/` resource XML exclusion and MyBatis mapper support).
+- **Init, Properties, SELinux & Blobs:** Indexes `*.rc` services/triggers/HAL interfaces, `*.prop` properties, `*.te` types/macros, `*_contexts` label mappings, `proprietary-files*.txt` vendor blobs, `*.dependencies`, and ROM `.json` configs.
+- **First-party `vendor/` support:** Inside AOSP/ROM trees (detected by `AndroidProducts.mk`, `BoardConfig.mk`, `Android.bp`, `build/make`, `device/`, etc.), `vendor/` and `sepolicy/vendor/` are automatically included instead of being default-ignored.
+
+Run `codegraph init` at your ROM workspace or device/vendor tree root, then query with `codegraph explore`.
 
 ## Language Support
 
