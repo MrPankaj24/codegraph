@@ -471,6 +471,24 @@ export class AospRomExtractor {
           ? `${k}: ${String(v)}`
           : `${k}: ${Array.isArray(v) ? `[${v.length}]` : '{...}'}`;
         this.addNode(fileNodeId, 'property', k, 1, 1, sig.slice(0, 140));
+
+        if (Array.isArray(v)) {
+          for (const entry of v) {
+            if (!entry || typeof entry !== 'object') continue;
+            const rec = entry as Record<string, unknown>;
+            const entryName = rec['Name'] ?? rec['name'] ?? rec['Controller'] ?? rec['id'];
+            if (typeof entryName === 'string' && entryName.trim()) {
+              this.addNode(
+                fileNodeId,
+                'module',
+                entryName.trim(),
+                1,
+                1,
+                `${k}: ${entryName.trim()}`
+              );
+            }
+          }
+        }
       }
     }
   }

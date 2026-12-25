@@ -289,7 +289,8 @@ export function isAospRomFile(filePath: string): boolean {
   }
   if (
     /^(file|genfs|property|service|hwservice|vndservice|seapp)_contexts$/i.test(base) ||
-    /^proprietary-files(?:-[^.]+)?\.txt$/i.test(base)
+    /^proprietary-files(?:-[^.]+)?\.txt$/i.test(base) ||
+    /^(task_profiles|cgroups)\.json$/i.test(base)
   ) {
     return true;
   }

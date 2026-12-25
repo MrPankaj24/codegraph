@@ -82,6 +82,14 @@ describe('AOSP & Custom ROM tree extraction', () => {
       'device/xiaomi/marble/configs/power_config.json',
       '{\n  "soc": "sm8450",\n  "refreshRate": 120\n}\n'
     );
+    write(
+      'device/xiaomi/marble/configs/task_profiles.json',
+      '{\n  "Profiles": [\n    { "Name": "HighPerformance", "Actions": [] }\n  ],\n  "Actions": [\n    { "Name": "SetClamps" }\n  ]\n}\n'
+    );
+    write(
+      'device/xiaomi/marble/configs/audio/mixer_paths.xml',
+      '<mixer>\n  <path name="speaker">\n    <ctl name="RX_MACRO RX0 MUX" value="AIF1_PB" />\n  </path>\n</mixer>\n'
+    );
 
     cg = CodeGraph.initSync(dir);
     await cg.indexAll();
@@ -133,5 +141,14 @@ describe('AOSP & Custom ROM tree extraction', () => {
 
     const jsonNodes = cg.getNodesInFile('device/xiaomi/marble/configs/power_config.json').map((n) => n.name);
     expect(jsonNodes).toContain('soc');
+
+    const taskNodes = cg.getNodesInFile('device/xiaomi/marble/configs/task_profiles.json').map((n) => n.name);
+    expect(taskNodes).toContain('Profiles');
+    expect(taskNodes).toContain('HighPerformance');
+    expect(taskNodes).toContain('SetClamps');
+
+    const mixerNodes = cg.getNodesInFile('device/xiaomi/marble/configs/audio/mixer_paths.xml').map((n) => n.name);
+    expect(mixerNodes).toContain('speaker');
+    expect(mixerNodes).toContain('RX_MACRO RX0 MUX');
   });
 });

@@ -23,9 +23,17 @@ export class AospXmlExtractor {
 
   static looksLikeAospXml(filePath: string, source: string): boolean {
     const base = (filePath.replace(/\\/g, '/').split('/').pop() || '').toLowerCase();
-    if (base === 'androidmanifest.xml') return true;
-    const head = source.slice(0, 4096);
-    return /<(?:manifest|compatibility-matrix|permissions|audioPolicyConfiguration|mixer|resources)\b/i.test(head);
+    if (
+      base === 'androidmanifest.xml' ||
+      base.startsWith('mixer_paths') ||
+      base.startsWith('audio_policy') ||
+      base.startsWith('media_codecs') ||
+      base.startsWith('media_profiles')
+    ) {
+      return true;
+    }
+    const head = source.slice(0, 8192);
+    return /<(?:manifest|compatibility-matrix|permissions|audioPolicyConfiguration|mixer|resources|MediaCodecs|MediaSettings|config|apns)\b/i.test(head);
   }
 
   extract(): ExtractionResult {
@@ -197,15 +205,18 @@ export class AospXmlExtractor {
   }
 
   private extractConfigXml(fileNodeId: string, clean: string): void {
-    const itemRe = /<(permission|feature|privapp-permissions|library|mixPort|devicePort|string|bool|integer|integer-array|string-array)\b([^>]*)>/gi;
+    const itemRe = /<(permission|feature|privapp-permissions|allow-in-power-save|assign-permission|library|mixPort|devicePort|module|route|path|ctl|MediaCodec|Quirk|string|bool|integer|integer-array|string-array)\b([^>]*)>/gi;
     let m: RegExpExecArray | null;
     while ((m = itemRe.exec(clean)) !== null) {
       const tag = m[1]!;
       const attrs = m[2] || '';
-      const name = /\b(?:name|package|tagName)\s*=\s*["']([^"']+)["']/.exec(attrs)?.[1];
+      const name = /\b(?:name|package|tagName|sink|sources)\s*=\s*["']([^"']+)["']/.exec(attrs)?.[1];
       if (!name) continue;
+      const val = /\bvalue\s*=\s*["']([^"']+)["']/.exec(attrs)?.[1];
       const line = this.lineOfOffset(m.index);
-      this.addNode(fileNodeId, 'property', name, line, line, `<${tag} ${name}>`);
+      const sig = val !== undefined ? `<${tag} ${name}=${val}>` : `<${tag} ${name}>`;
+      const kind: NodeKind = tag.toLowerCase() === 'path' || tag === 'MediaCodec' || tag === 'module' ? 'module' : 'property';
+      this.addNode(fileNodeId, kind, name, line, line, sig.slice(0, 140));
     }
   }
 }
