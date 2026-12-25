@@ -1004,6 +1004,7 @@ export class ReferenceResolver {
     const known = this.fileContainsMemo.get(key);
     if (known !== undefined) return known;
     const contains = this.fileContainsNow(filePath, needle);
+    if (this.fileContainsMemo.size >= 200_000) this.fileContainsMemo.clear();
     this.fileContainsMemo.set(key, contains);
     return contains;
   }

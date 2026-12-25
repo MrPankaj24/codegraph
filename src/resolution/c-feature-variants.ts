@@ -107,6 +107,7 @@ export function isCFeatureVariant(fn: Node, ref: { filePath: string; line: numbe
     groups = groups.slice(shared);
   }
   const off = groups.length > 0 && isOff(groups, file, [fn.filePath, ref.filePath], context, memo);
+  if (memo.answers.size >= 200_000) memo.answers.clear();
   memo.answers.set(key, off);
   return off;
 }
@@ -120,6 +121,7 @@ export function isOffByDefault(path: string, line: number, context: ResolutionCo
   const file = directivesOf(path, context, memo);
   const groups = enclosingTests(file.conditionals, line);
   const off = groups.length > 0 && isOff(groups, file, [path], context, memo);
+  if (memo.answers.size >= 200_000) memo.answers.clear();
   memo.answers.set(key, off);
   return off;
 }
@@ -131,7 +133,10 @@ function isOff(groups: Directive[][], file: FileDirectives, scope: string[], con
     if (name.startsWith('_') || PLATFORM_FLAGS.has(name) || file.defines.has(name)) return undefined;
     let named = memo.named.get(name);
     // A word of its own, or a compiler flag's `-DX` / `/DX`.
-    if (!named) memo.named.set(name, (named = new RegExp(`(?:^|[^\\w]|[-/]D)${escapeRegExp(name)}\\b`, 'm')));
+    if (!named) {
+      if (memo.named.size >= 50_000) memo.named.clear();
+      memo.named.set(name, (named = new RegExp(`(?:^|[^\\w]|[-/]D)${escapeRegExp(name)}\\b`, 'm')));
+    }
     if (dirs.some((dir) => named!.test(buildTextOf(dir, context, memo)))) return undefined;
     const components = new Set(scope.map((f) => componentOf(dirOf(f), context, memo)));
     return [...components].some((component) => isDefinedIn(name, component, context, memo)) ? undefined : false;
@@ -272,6 +277,7 @@ function directivesOf(file: string, context: ResolutionContext, memo: Memo): Fil
     conditionals.push({ op: m[1] as Op, expression, line: i + 1 });
   }
   const directives = { conditionals, defines };
+  if (memo.files.size >= 100_000) memo.files.clear();
   memo.files.set(file, directives);
   return directives;
 }
@@ -305,6 +311,7 @@ function isDefinedIn(name: string, component: string, context: ResolutionContext
     file.startsWith(prefix) &&
     (context.fileContains ? context.fileContains(file, name) : true) &&
     define.test(context.readFile(file) ?? ''));
+  if (memo.defines.size >= 200_000) memo.defines.clear();
   memo.defines.set(key, defined);
   return defined;
 }

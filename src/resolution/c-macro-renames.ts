@@ -91,6 +91,7 @@ function ownRenames(file: string, memo: Memo, context: ResolutionContext): Reado
     const names = new Map<string, string[]>();
     index(file, context.readFile(file) ?? '', names);
     own = names.size > 0 ? new Set(names.keys()) : NO_NAMES;
+    if (memo.own.size >= 100_000) memo.own.clear();
     memo.own.set(file, own);
   }
   return own;
@@ -120,6 +121,7 @@ export function cMacroRename(
       }
     }
     renamed = renames.size === 1 ? [...renames][0]! : null;
+    if (memo.answers.size >= 200_000) memo.answers.clear();
     memo.answers.set(key, renamed);
   }
   return renamed !== null && isCppMacroDefinedAt(name, file, line, language, context) ? renamed : null;

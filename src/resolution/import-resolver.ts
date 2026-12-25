@@ -2229,7 +2229,10 @@ function resolveCppIncludePath(
   if (!memo) cppIncludeSearches.set(context, (memo = new Map()));
   const key = `${language}\0${importPath}`;
   let found = memo.get(key);
-  if (found === undefined) memo.set(key, (found = searchCppIncludeDirs(importPath, language, context)));
+  if (found === undefined) {
+    if (memo.size >= 200_000) memo.clear();
+    memo.set(key, (found = searchCppIncludeDirs(importPath, language, context)));
+  }
   return found;
 }
 
