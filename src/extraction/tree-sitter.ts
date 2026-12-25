@@ -15,7 +15,7 @@ import {
   ExtractionError,
   UnresolvedReference,
 } from '../types';
-import { getParser, detectLanguage, isLanguageSupported, isFileLevelOnlyLanguage, isGrammarLoaded } from './grammars';
+import { getParser, detectLanguage, isLanguageSupported, isFileLevelOnlyLanguage, isGrammarLoaded, isAospRomFile } from './grammars';
 import { NodeIdAllocator, getNodeText, getChildByField, getPrecedingDocstring, BUILTIN_TYPE_NAMES, namedArgCount, namedChildrenOf, childrenOf, sliceUnits, initSignature as initSignatureOf, INIT_SIGNATURE_CHARS } from './tree-sitter-helpers';
 import { FN_REF_SPECS, captureFnRefCandidates, goScopedFnRefScopes, type FnRefSpec, type FnRefCandidate } from './function-ref';
 import { isGeneratedFile, isMinifiedContent } from './generated-detection';
@@ -40,6 +40,8 @@ import { DfmExtractor } from './dfm-extractor';
 import { PASCAL_SYSTEM_NAMES } from './languages/pascal-system';
 import { VueExtractor } from './vue-extractor';
 import { MyBatisExtractor } from './mybatis-extractor';
+import { AospRomExtractor } from './aosp-rom-extractor';
+import { AospXmlExtractor } from './aosp-xml-extractor';
 import { CfmlExtractor } from './cfml-extractor';
 import { extractObjcpp } from './objcpp-extractor';
 import { tryKernelExtract, takeDeferredPreParse } from './kernel';
@@ -11076,6 +11078,11 @@ export function extractFromSource(
     // kernel/index.ts), and by the MyBatisExtractor otherwise, the reference
     // and the fallback when the kernel defers.
     result = tryKernelExtract(filePath, source, 'xml') ?? new MyBatisExtractor(filePath, source).extract();
+    if (result.nodes.length <= 1 && AospXmlExtractor.looksLikeAospXml(filePath, source)) {
+      result = new AospXmlExtractor(filePath, source).extract();
+    }
+  } else if (detectedLanguage === 'properties' && (isAospRomFile(filePath) || fileExtension === '.json')) {
+    result = new AospRomExtractor(filePath, source).extract();
   } else if (detectedLanguage === 'cfml' || detectedLanguage === 'cfscript') {
     // Custom extractor for CFML (.cfc/.cfm) — dialect-switches between the
     // tag-based cfml grammar and the bare-script cfscript grammar. Standalone

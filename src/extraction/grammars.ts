@@ -251,10 +251,62 @@ export function isSourceFile(filePath: string, overrides?: Record<string, Langua
   if (isPlayRoutesFile(filePath)) return true; // Play `conf/routes` is extensionless
   if (isShopifyLiquidJson(filePath, rootDir)) return true; // Shopify OS 2.0 JSON templates / section groups
   if (isErlangAppFile(filePath)) return true; // OTP `.app`/`.app.src` resource files
+  if (isAospRomFile(filePath) || isAospRomJson(filePath, rootDir)) return true; // AOSP/Custom ROM configs & trees
   const dot = filePath.lastIndexOf('.');
   if (dot < 0) return false;
   const ext = filePath.slice(dot).toLowerCase();
   return ext in EXTENSION_MAP || (!!overrides && ext in overrides);
+}
+
+const AOSP_ROM_MARKERS = ['AndroidProducts.mk', 'BoardConfig.mk', 'Android.bp', 'build/make', 'build/envsetup.sh', 'proprietary-files.txt', 'lineage.dependencies', 'device'];
+const aospRootCache = new Map<string, boolean>();
+
+export function isAospRomRoot(rootDir: string): boolean {
+  const cached = aospRootCache.get(rootDir);
+  if (cached !== undefined) return cached;
+  const found = AOSP_ROM_MARKERS.some((m) => fs.existsSync(path.join(rootDir, m)));
+  aospRootCache.set(rootDir, found);
+  return found;
+}
+
+/**
+ * Whether `filePath` is an AOSP / Custom ROM configuration, build, SELinux,
+ * init, property, or blob-list file.
+ */
+export function isAospRomFile(filePath: string): boolean {
+  const normalized = filePath.replace(/\\/g, '/');
+  const base = normalized.split('/').pop() || '';
+  const lower = base.toLowerCase();
+  if (
+    lower.endsWith('.mk') ||
+    lower.endsWith('.bp') ||
+    lower.endsWith('.prop') ||
+    lower.endsWith('.rc') ||
+    lower.endsWith('.te') ||
+    lower.endsWith('.dependencies')
+  ) {
+    return true;
+  }
+  if (
+    /^(file|genfs|property|service|hwservice|vndservice|seapp)_contexts$/i.test(base) ||
+    /^proprietary-files(?:-[^.]+)?\.txt$/i.test(base)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Whether `filePath` is a JSON file inside an AOSP / Custom ROM tree (excluding
+ * Node/TS tooling files like package.json or tsconfig.json).
+ */
+export function isAospRomJson(filePath: string, rootDir?: string): boolean {
+  if (!filePath.toLowerCase().endsWith('.json')) return false;
+  const base = (filePath.replace(/\\/g, '/').split('/').pop() || '').toLowerCase();
+  if (base === 'package.json' || base === 'package-lock.json' || base.startsWith('tsconfig') || base.endsWith('.lock.json')) {
+    return false;
+  }
+  return rootDir !== undefined && isAospRomRoot(rootDir);
 }
 
 /**
@@ -614,6 +666,7 @@ export function detectLanguage(filePath: string, source?: string, overrides?: Re
   // OTP `.app`/`.app.src` resource files — Erlang terms the grammar parses as
   // top-level expressions (last-dot ext `.src` is too generic for the map).
   if (isErlangAppFile(filePath)) return 'erlang';
+  if (isAospRomFile(filePath) || isAospRomJson(filePath, rootDir)) return 'properties';
   const lang = (overrides && overrides[ext]) || EXTENSION_MAP[ext] || 'unknown';
 
   // A Flow-typed `.js` (`// @flow` in its leading comments) parses as TSX:
