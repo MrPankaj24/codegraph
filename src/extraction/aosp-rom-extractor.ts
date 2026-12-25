@@ -1,5 +1,6 @@
 import { Edge, ExtractionError, ExtractionResult, Node, NodeKind, UnresolvedReference } from '../types';
 import { generateNodeId } from './tree-sitter-helpers';
+import { parseTree, findNodeAtLocation, Node as JsonNode } from 'jsonc-parser';
 
 const MAX_JSON_BYTES = 512 * 1024;
 
@@ -445,47 +446,59 @@ export class AospRomExtractor {
 
   private extractJson(fileNodeId: string): void {
     if (Buffer.byteLength(this.source, 'utf8') > MAX_JSON_BYTES) return;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(this.source);
-    } catch {
-      return;
-    }
+    const root = parseTree(this.source);
+    if (!root) return;
 
-    if (Array.isArray(parsed)) {
-      // e.g. lineage.dependencies: [{ repository, target_path, branch }]
-      for (let i = 0; i < parsed.length; i++) {
-        const item = parsed[i];
-        if (!item || typeof item !== 'object') continue;
-        const rec = item as Record<string, unknown>;
-        const name = String(rec['target_path'] || rec['repository'] || rec['name'] || `item_${i}`);
-        const node = this.addNode(fileNodeId, 'module', name, 1, 1, JSON.stringify(rec).slice(0, 140));
-        if (typeof rec['repository'] === 'string') this.addRef(node.id, rec['repository'], 'imports', 1);
+    const lineSpan = (node: JsonNode): { start: number; end: number } => ({
+      start: this.lineOfOffset(node.offset),
+      end: this.lineOfOffset(node.offset + Math.max(0, node.length - 1)),
+    });
+
+    const getPropString = (obj: JsonNode, keys: string[]): string | undefined => {
+      for (const k of keys) {
+        const val = findNodeAtLocation(obj, [k]);
+        if (val && val.type === 'string' && typeof val.value === 'string' && val.value.trim()) {
+          return val.value.trim();
+        }
+      }
+      return undefined;
+    };
+
+    if (root.type === 'array' && root.children) {
+      for (let i = 0; i < root.children.length; i++) {
+        const item = root.children[i]!;
+        if (item.type !== 'object') continue;
+        const name = getPropString(item, ['target_path', 'repository', 'Name', 'name', 'id']) || `item_${i}`;
+        const { start, end } = lineSpan(item);
+        const node = this.addNode(fileNodeId, 'module', name, start, end, name);
+        const repo = getPropString(item, ['repository']);
+        if (repo) this.addRef(node.id, repo, 'imports', start);
       }
       return;
     }
 
-    if (parsed && typeof parsed === 'object') {
-      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-        const sig = typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
-          ? `${k}: ${String(v)}`
-          : `${k}: ${Array.isArray(v) ? `[${v.length}]` : '{...}'}`;
-        this.addNode(fileNodeId, 'property', k, 1, 1, sig.slice(0, 140));
+    if (root.type === 'object' && root.children) {
+      for (const prop of root.children) {
+        if (prop.type !== 'property' || !prop.children || prop.children.length < 2) continue;
+        const keyNode = prop.children[0]!;
+        const valNode = prop.children[1]!;
+        const key = String(keyNode.value ?? '');
+        if (!key) continue;
 
-        if (Array.isArray(v)) {
-          for (const entry of v) {
-            if (!entry || typeof entry !== 'object') continue;
-            const rec = entry as Record<string, unknown>;
-            const entryName = rec['Name'] ?? rec['name'] ?? rec['Controller'] ?? rec['id'];
-            if (typeof entryName === 'string' && entryName.trim()) {
-              this.addNode(
-                fileNodeId,
-                'module',
-                entryName.trim(),
-                1,
-                1,
-                `${k}: ${entryName.trim()}`
-              );
+        const { start, end } = lineSpan(prop);
+        const sig =
+          valNode.type === 'string' || valNode.type === 'number' || valNode.type === 'boolean'
+            ? `${key}: ${String(valNode.value)}`
+            : `${key}: ${valNode.type === 'array' ? `[${valNode.children?.length ?? 0}]` : '{...}'}`;
+        this.addNode(fileNodeId, 'property', key, start, end, sig.slice(0, 140));
+
+        if (valNode.type === 'array' && valNode.children) {
+          for (const entry of valNode.children) {
+            if (entry.type !== 'object') continue;
+            const entryName = getPropString(entry, ['Name', 'name', 'Controller', 'Sensor', 'id']);
+            if (entryName) {
+              const span = lineSpan(entry);
+              this.addNode(fileNodeId, 'module', entryName, span.start, span.end, `${key}: ${entryName}`);
             }
           }
         }
