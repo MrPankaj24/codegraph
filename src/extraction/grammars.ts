@@ -251,7 +251,7 @@ export function isSourceFile(filePath: string, overrides?: Record<string, Langua
   if (isPlayRoutesFile(filePath)) return true; // Play `conf/routes` is extensionless
   if (isShopifyLiquidJson(filePath, rootDir)) return true; // Shopify OS 2.0 JSON templates / section groups
   if (isErlangAppFile(filePath)) return true; // OTP `.app`/`.app.src` resource files
-  if (isAospRomFile(filePath) || isAospRomJson(filePath, rootDir)) return true; // AOSP/Custom ROM configs & trees
+  if (isAospRomFile(filePath) || isAospRomJson(filePath, rootDir) || isKernelBuildFile(filePath)) return true; // AOSP/ROM & Kernel build files
   const dot = filePath.lastIndexOf('.');
   if (dot < 0) return false;
   const ext = filePath.slice(dot).toLowerCase();
@@ -308,6 +308,28 @@ export function isAospRomJson(filePath: string, rootDir?: string): boolean {
     return false;
   }
   return rootDir !== undefined && isAospRomRoot(rootDir);
+}
+
+/**
+ * Whether `filePath` is a Linux kernel build/config file (`Kconfig`, `Kconfig.*`,
+ * `Makefile`, `Makefile.*`, `Kbuild`, `BUILD`, `BUILD.bazel`, `*.bzl`,
+ * `build.config.*`, `*_defconfig`).
+ */
+export function isKernelBuildFile(filePath: string): boolean {
+  const base = (filePath.replace(/\\/g, '/').split('/').pop() || '').toLowerCase();
+  return (
+    base === 'kconfig' ||
+    base.startsWith('kconfig.') ||
+    base === 'makefile' ||
+    base.startsWith('makefile.') ||
+    base === 'kbuild' ||
+    base.startsWith('kbuild.') ||
+    base === 'build' ||
+    base === 'build.bazel' ||
+    base.endsWith('.bzl') ||
+    base.startsWith('build.config.') ||
+    base.endsWith('_defconfig')
+  );
 }
 
 /**
@@ -667,7 +689,7 @@ export function detectLanguage(filePath: string, source?: string, overrides?: Re
   // OTP `.app`/`.app.src` resource files — Erlang terms the grammar parses as
   // top-level expressions (last-dot ext `.src` is too generic for the map).
   if (isErlangAppFile(filePath)) return 'erlang';
-  if (isAospRomFile(filePath) || isAospRomJson(filePath, rootDir)) return 'properties';
+  if (isAospRomFile(filePath) || isAospRomJson(filePath, rootDir) || isKernelBuildFile(filePath)) return 'properties';
   const lang = (overrides && overrides[ext]) || EXTENSION_MAP[ext] || 'unknown';
 
   // A Flow-typed `.js` (`// @flow` in its leading comments) parses as TSX:
