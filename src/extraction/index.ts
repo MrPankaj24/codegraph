@@ -3355,6 +3355,9 @@ export class ExtractionOrchestrator {
     let totalNodes = 0;
     let totalEdges = 0;
 
+    await initGrammars();
+    await loadGrammarsForLanguages(preloadLanguagesForFiles(filePaths, loadExtensionOverrides(this.rootDir), this.rootDir));
+
     for (const filePath of filePaths) {
       const result = await this.indexFile(filePath);
 

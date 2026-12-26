@@ -1105,8 +1105,22 @@ program
       }
 
       info(`Indexing ${largeFiles.length} oversize file(s) up to ${mb} MB...`);
-      const res = await cg.indexFiles(largeFiles);
-      success(`Indexed ${res.filesIndexed} large file(s): ${res.nodesCreated} nodes, ${res.edgesCreated} edges in ${(res.durationMs / 1000).toFixed(1)}s`);
+      let indexed = 0;
+      let errored = 0;
+      let nodesCreated = 0;
+      let edgesCreated = 0;
+      const t0 = Date.now();
+      for (const file of largeFiles) {
+        const res = await cg.indexFiles([file]);
+        indexed += res.filesIndexed;
+        errored += res.filesErrored;
+        nodesCreated += res.nodesCreated;
+        edgesCreated += res.edgesCreated;
+      }
+      success(`Indexed ${indexed} large file(s): ${nodesCreated} nodes, ${edgesCreated} edges in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+      if (errored > 0) {
+        warn(`${errored} large file(s) could not be parsed`);
+      }
     } finally {
       cg.destroy();
     }
