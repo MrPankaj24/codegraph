@@ -65,7 +65,7 @@ import { relaunchWithWasmRuntimeFlagsIfNeeded } from '../extraction/wasm-runtime
 import { installCommandSupervision, watchParent } from './command-supervision';
 import { canAskInTerminal, offerReindex, type ReindexReason } from './reindex-offer';
 import { EXTRACTION_VERSION } from '../extraction/extraction-version';
-import { MAX_SOURCE_FILE_SIZE_BYTES } from '../file-limits';
+import { MAX_SOURCE_FILE_SIZE_BYTES, getMaxSourceFileSizeBytes } from '../file-limits';
 import { getTelemetry, TELEMETRY_DOCS, recordIndexEvent } from '../telemetry';
 // Value import, but dependency-free by design so `--help` text can name the
 // default port without dragging node:http into every other subcommand; the
@@ -949,7 +949,9 @@ program
   .option('-v, --verbose', 'Show detailed worker lifecycle and memory info')
   .option('-y, --yes', 'Non-interactive: skip every prompt and take the defaults (for scripts / CI / container bootstraps)')
   .option('--local-only', 'Keep .codegraph/ out of git entirely: its .gitignore ignores itself too. Also converts an initialized project')
-  .action(async (pathArg: string | undefined, options: { index?: boolean; force?: boolean; verbose?: boolean; yes?: boolean; localOnly?: boolean }) => {
+  .option('--max-file-size <mb>', 'Override the 4 MB per-file size limit (1-512 MB)')
+  .action(async (pathArg: string | undefined, options: { index?: boolean; force?: boolean; verbose?: boolean; yes?: boolean; localOnly?: boolean; maxFileSize?: string }) => {
+    if (options.maxFileSize) process.env.CODEGRAPH_MAX_FILE_SIZE_MB = options.maxFileSize;
     await runInit(path.resolve(pathArg || process.cwd()), options);
   });
 
@@ -1023,7 +1025,9 @@ program
   .option('-f, --force', 'Index even if the path looks like your home directory or a filesystem root')
   .option('-q, --quiet', 'Suppress progress output')
   .option('-v, --verbose', 'Show detailed worker lifecycle and memory info')
-  .action(async (pathArg: string | undefined, options: { force?: boolean; quiet?: boolean; verbose?: boolean }) => {
+  .option('--max-file-size <mb>', 'Override the 4 MB per-file size limit (1-512 MB)')
+  .action(async (pathArg: string | undefined, options: { force?: boolean; quiet?: boolean; verbose?: boolean; maxFileSize?: string }) => {
+    if (options.maxFileSize) process.env.CODEGRAPH_MAX_FILE_SIZE_MB = options.maxFileSize;
     // An EXPLICIT path names the project to rebuild — it is never a hint to go
     // looking for one. resolveProjectPath walks up to the nearest initialized
     // ancestor, which is right for `codegraph query` run from a subdirectory,
@@ -1062,6 +1066,49 @@ program
       }
       error(`Failed to index: ${err instanceof Error ? err.message : String(err)}`);
       process.exit(1);
+    }
+  });
+
+/**
+ * codegraph index-large [path]
+ * Incrementally indexes files that were previously skipped for exceeding the 4 MB limit.
+ */
+program
+  .command('index-large [path]')
+  .description('Index previously skipped oversize (>4 MB) source files into the existing graph')
+  .option('--max-file-size <mb>', 'Maximum file size in MB to include (default: 32, max: 512)', '32')
+  .action(async (pathArg: string | undefined, options: { maxFileSize: string }) => {
+    const projectPath = pathArg ? path.resolve(pathArg) : resolveProjectPath();
+    if (!isInitialized(projectPath)) {
+      error(`CodeGraph not initialized in ${projectPath}. Run "codegraph init" first.`);
+      process.exit(1);
+    }
+    const mb = Number(options.maxFileSize);
+    if (!Number.isFinite(mb) || mb < 1 || mb > 512) {
+      error(`Invalid --max-file-size "${options.maxFileSize}" (expected 1-512 MB)`);
+      process.exit(1);
+    }
+    process.env.CODEGRAPH_MAX_FILE_SIZE_MB = String(mb);
+    const limitBytes = getMaxSourceFileSizeBytes();
+
+    const { default: CodeGraph } = await loadCodeGraph();
+    const cg = CodeGraph.openSync(projectPath);
+    try {
+      const largeFiles = cg
+        .getFiles()
+        .filter((f) => f.size > MAX_SOURCE_FILE_SIZE_BYTES && f.size <= limitBytes)
+        .map((f) => f.path);
+
+      if (largeFiles.length === 0) {
+        info(`No skipped oversize files found within ${mb} MB in ${projectPath}.`);
+        return;
+      }
+
+      info(`Indexing ${largeFiles.length} oversize file(s) up to ${mb} MB...`);
+      const res = await cg.indexFiles(largeFiles);
+      success(`Indexed ${res.filesIndexed} large file(s): ${res.nodesCreated} nodes, ${res.edgesCreated} edges in ${(res.durationMs / 1000).toFixed(1)}s`);
+    } finally {
+      cg.destroy();
     }
   });
 
@@ -1326,7 +1373,7 @@ function describeOversizeFiles(files: { path: string; size: number }[]): string 
   const named = smallest.slice(0, 3).map((f) => `${f.path} (${formatFileSize(f.size)})`).join(', ');
   const more = files.length > 3 ? ` (+${formatNumber(files.length - 3)} more)` : '';
   const one = files.length === 1;
-  return `${formatNumber(files.length)} source ${one ? 'file is' : 'files are'} over the ${formatFileSize(MAX_SOURCE_FILE_SIZE_BYTES)} size limit and not in the graph ${getGlyphs().dash} ` +
+  return `${formatNumber(files.length)} source ${one ? 'file is' : 'files are'} over the ${formatFileSize(getMaxSourceFileSizeBytes())} size limit and not in the graph ${getGlyphs().dash} ` +
     `${one ? 'its' : 'their'} symbols, callers and impact are missing from every answer: ${named}${more}`;
 }
 
@@ -1501,7 +1548,7 @@ program
             // ones nearest the limit are the likeliest to be hand-written.
             filesOverSizeLimit: health.oversize.length,
             oversizeFiles: [...health.oversize].sort((a, b) => a.size - b.size).slice(0, 50),
-            sizeLimitBytes: MAX_SOURCE_FILE_SIZE_BYTES,
+            sizeLimitBytes: getMaxSourceFileSizeBytes(),
           },
         }));
         cg.destroy();

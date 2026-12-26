@@ -16,6 +16,21 @@ import * as fsp from 'fs/promises';
 export const MAX_SOURCE_FILE_SIZE_BYTES = 4 * 1024 * 1024;
 
 /**
+ * Effective max source file size in bytes. Defaults to 4 MB; can be overridden
+ * via `CODEGRAPH_MAX_FILE_SIZE_MB` (1..512 MB) or `--max-file-size` / `index-large`.
+ */
+export function getMaxSourceFileSizeBytes(): number {
+  const raw = process.env.CODEGRAPH_MAX_FILE_SIZE_MB;
+  if (raw) {
+    const mb = Number(raw);
+    if (Number.isFinite(mb) && mb >= 1 && mb <= 512) {
+      return Math.floor(mb * 1024 * 1024);
+    }
+  }
+  return MAX_SOURCE_FILE_SIZE_BYTES;
+}
+
+/**
  * What stands in for the content of a file over MAX_SOURCE_FILE_SIZE_BYTES. Such a file is
  * never parsed, so its bytes are never needed — reading them only to hash and
  * discard cost multi-GB RSS spikes on committed video/blob fixtures and could
@@ -35,7 +50,7 @@ export function oversizeStamp(size: number): string {
  * over the limit reads as drifted. `content` is only read within the limit.
  */
 export function indexedHashInput(size: number, content: () => string): string {
-  return size > MAX_SOURCE_FILE_SIZE_BYTES ? oversizeStamp(size) : content();
+  return size > getMaxSourceFileSizeBytes() ? oversizeStamp(size) : content();
 }
 
 /**
@@ -49,7 +64,7 @@ export function readSourceText(file: string, encoding: BufferEncoding = 'utf-8')
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
   try {
     const stats = fs.fstatSync(fd);
-    if (!stats.isFile() || stats.size > MAX_SOURCE_FILE_SIZE_BYTES) return null;
+    if (!stats.isFile() || stats.size > getMaxSourceFileSizeBytes()) return null;
     return fs.readFileSync(fd, encoding);
   } finally {
     fs.closeSync(fd);
@@ -172,25 +187,26 @@ function assertRegularFile(stats: fs.Stats): void {
  * past the limit. Returns `bytes: null` for an oversize file.
  */
 export async function readBoundedSource(file: string): Promise<BoundedSource> {
+  const maxBytes = getMaxSourceFileSizeBytes();
   const initial = await fsp.stat(file);
   assertRegularFile(initial);
-  if (initial.size > MAX_SOURCE_FILE_SIZE_BYTES) return { stats: initial, bytes: null };
+  if (initial.size > maxBytes) return { stats: initial, bytes: null };
   const handle = await fsp.open(file, 'r');
   try {
     let stats = await handle.stat();
     assertRegularFile(stats);
-    if (stats.size > MAX_SOURCE_FILE_SIZE_BYTES) return { stats, bytes: null };
+    if (stats.size > maxBytes) return { stats, bytes: null };
     const chunks: Buffer[] = [];
     let size = 0;
-    while (size <= MAX_SOURCE_FILE_SIZE_BYTES) {
-      const chunk = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, MAX_SOURCE_FILE_SIZE_BYTES + 1 - size));
+    while (size <= maxBytes) {
+      const chunk = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, maxBytes + 1 - size));
       const { bytesRead } = await handle.read(chunk, 0, chunk.length, size);
       if (!bytesRead) break;
       chunks.push(chunk.subarray(0, bytesRead));
       size += bytesRead;
     }
     stats = await handle.stat();
-    if (size > MAX_SOURCE_FILE_SIZE_BYTES || stats.size > MAX_SOURCE_FILE_SIZE_BYTES) {
+    if (size > maxBytes || stats.size > maxBytes) {
       stats.size = Math.max(size, stats.size);
       return { stats, bytes: null };
     }
@@ -202,25 +218,26 @@ export async function readBoundedSource(file: string): Promise<BoundedSource> {
 
 /** Synchronous {@link readBoundedSource}. */
 export function readBoundedSourceSync(file: string): BoundedSource {
+  const maxBytes = getMaxSourceFileSizeBytes();
   const initial = fs.statSync(file);
   assertRegularFile(initial);
-  if (initial.size > MAX_SOURCE_FILE_SIZE_BYTES) return { stats: initial, bytes: null };
+  if (initial.size > maxBytes) return { stats: initial, bytes: null };
   const fd = fs.openSync(file, 'r');
   try {
     let stats = fs.fstatSync(fd);
     assertRegularFile(stats);
-    if (stats.size > MAX_SOURCE_FILE_SIZE_BYTES) return { stats, bytes: null };
+    if (stats.size > maxBytes) return { stats, bytes: null };
     const chunks: Buffer[] = [];
     let size = 0;
-    while (size <= MAX_SOURCE_FILE_SIZE_BYTES) {
-      const chunk = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, MAX_SOURCE_FILE_SIZE_BYTES + 1 - size));
+    while (size <= maxBytes) {
+      const chunk = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, maxBytes + 1 - size));
       const bytesRead = fs.readSync(fd, chunk, 0, chunk.length, size);
       if (!bytesRead) break;
       chunks.push(chunk.subarray(0, bytesRead));
       size += bytesRead;
     }
     stats = fs.fstatSync(fd);
-    if (size > MAX_SOURCE_FILE_SIZE_BYTES || stats.size > MAX_SOURCE_FILE_SIZE_BYTES) {
+    if (size > maxBytes || stats.size > maxBytes) {
       stats.size = Math.max(size, stats.size);
       return { stats, bytes: null };
     }
